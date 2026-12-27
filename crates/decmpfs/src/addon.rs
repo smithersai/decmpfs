@@ -320,6 +320,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_truncated_sections_and_invalid_compressed_lengths() {
+        for has_config in [false, true] {
+            let mut section = synth_section(b"payload", has_config);
+            for end in 0..section.len() {
+                assert!(decode_pressed_data(&section[..end]).is_none(), "end={end}");
+            }
+
+            let at = MAGIC_MARKER.len();
+            let size = read_u64_le(&section, at).unwrap();
+            for invalid in [0, size - 1, size + 1, MAX_DECOMPRESSED + 1, u64::MAX] {
+                section[at..at + 8].copy_from_slice(&invalid.to_le_bytes());
+                assert!(decode_pressed_data(&section).is_none(), "size={invalid}");
+            }
+        }
+    }
+
+    #[test]
     fn pressed_data_round_trips() {
         let raw = b"\x7fELF this is the original addon payload, repeated.".repeat(40);
         let section = synth_section(&raw, false);

@@ -71,6 +71,24 @@ void test('stream: an incomplete download leaves the existing destination untouc
   assert.equal(readFileSync(p, 'utf8'), 'existing')
 })
 
+void test('stream: destroy after a partial write preserves the destination and allows retry', async () => {
+  const p = path.join(dir, 'stream-destroyed.node')
+  writeFileSync(p, 'existing')
+  const stream = decmpfs.createDecmpfsWriteStream(p, { size: compressible.length })
+  await new Promise((resolve, reject) => {
+    stream.write(compressible.subarray(0, 123_456), err => (err ? reject(err) : resolve(undefined)))
+  })
+  const closed = finished(stream)
+  stream.destroy()
+  await assert.rejects(closed, { code: 'ERR_STREAM_PREMATURE_CLOSE' })
+  assert.equal(readFileSync(p, 'utf8'), 'existing')
+
+  const retry = decmpfs.createDecmpfsWriteStream(p, { size: compressible.length })
+  retry.end(compressible)
+  await finished(retry)
+  assert.deepEqual(readFileSync(p), compressible)
+})
+
 void test('stream: an oversized write preserves the destination and allows retry', async () => {
   const p = path.join(dir, 'stream-oversized.node')
   writeFileSync(p, 'existing')
