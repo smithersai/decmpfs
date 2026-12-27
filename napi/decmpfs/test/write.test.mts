@@ -71,6 +71,21 @@ void test('stream: an incomplete download leaves the existing destination untouc
   assert.equal(readFileSync(p, 'utf8'), 'existing')
 })
 
+void test('stream: an oversized write preserves the destination and allows retry', async () => {
+  const p = path.join(dir, 'stream-oversized.node')
+  writeFileSync(p, 'existing')
+  const stream = decmpfs.createDecmpfsWriteStream(p, { size: 4 })
+  stream.write(Buffer.from('12'))
+  stream.end(Buffer.from('345'))
+  await assert.rejects(finished(stream), /exceeds expected length/)
+  assert.equal(readFileSync(p, 'utf8'), 'existing')
+
+  const retry = decmpfs.createDecmpfsWriteStream(p, { size: 4 })
+  retry.end(Buffer.from('1234'))
+  await finished(retry)
+  assert.equal(readFileSync(p, 'utf8'), '1234')
+})
+
 void test('sync: atomic default — writes + round-trips, returns an Outcome', () => {
   const p = path.join(dir, 'sync-default.node')
   const r = decmpfs.writeDecmpfsFileSync(p, compressible, { glob: '**/*.node' })

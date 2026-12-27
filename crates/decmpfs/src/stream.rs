@@ -314,3 +314,50 @@ impl Drop for DecmpfsWriter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_finish_preserves_target_and_removes_temp() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("existing.node");
+        std::fs::write(&target, b"original").unwrap();
+        // Force a real sibling temp even on hosts that buffer small writes in memory.
+        let gate = Gate::new(None, Some("> 8")).unwrap();
+        for count in 0..8 {
+            let mut writer = DecmpfsWriter::create(&target, 8, &gate).unwrap();
+            writer.write_chunk(&b"abcdefgh"[..count]).unwrap();
+            let temp = writer.temp.clone();
+            assert!(temp.exists());
+            assert!(matches!(
+                writer.finish(),
+                Err(Error::Io { source, .. })
+                    if source.kind() == std::io::ErrorKind::UnexpectedEof
+            ));
+            assert!(!temp.exists());
+            assert_eq!(std::fs::read(&target).unwrap(), b"original");
+        }
+    }
+
+    #[test]
+    fn abort_and_drop_discard_even_a_complete_unpublished_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("existing.txt");
+        std::fs::write(&target, b"original").unwrap();
+        for abort in [true, false] {
+            let mut writer = DecmpfsWriter::create(&target, 3, &Gate::default()).unwrap();
+            writer.write_chunk(b"new").unwrap();
+            let temp = writer.temp.clone();
+            assert!(temp.exists());
+            if abort {
+                writer.abort().unwrap();
+            } else {
+                drop(writer);
+            }
+            assert!(!temp.exists());
+            assert_eq!(std::fs::read(&target).unwrap(), b"original");
+        }
+    }
+}
