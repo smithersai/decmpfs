@@ -1,4 +1,4 @@
-# Context is the crate dir; only Cargo.toml, src/, tests/, ci/*.sh are COPYd.
+# The build context is the crate directory.
 target/
 **/*.node
 **/.DS_Store

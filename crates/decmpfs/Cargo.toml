@@ -33,12 +33,11 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 ] }
 
 [dependencies]
-# Only the `addon` / `exe` feature codec/integrity deps; the core stays dep-free.
+# Only the `addon` and `exe` features need the codec and integrity libraries.
 zstd = { version = "=0.13.3", optional = true }
 sha2 = { version = "=0.10.9", optional = true }
 
-# Backend syscalls, cfg-gated so non-target builds stay dep-free. Linux (btrfs
-# ioctls) and macOS (statfs/xattr/chflags + libcompression) both use libc.
+# The default build uses libc on Linux and macOS and windows-sys on Windows.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "=0.2.186"
 
@@ -51,10 +50,8 @@ windows-sys = { version = "=0.59.0", features = [
 ] }
 
 [dev-dependencies]
-# Dev-only (test) deps — never shipped, so prod stays dep-free. Exact-pinned to
-# match the crate's dependency policy. tempfile: isolated temp fixtures (real fs,
-# auto-cleanup) for the kernel-roundtrip tests; mockall: trait mocking for the
-# Backend seam so copy/compress branches test without touching disk.
+# Tests use tempfile for isolated filesystem fixtures and mockall for in-memory
+# Backend tests. These dependencies stay out of production builds.
 mockall = "=0.15.0"
 tempfile = "=3.27.0"
 # Property-based tests (Tier 1) for the untrusted-input parsers — the addon

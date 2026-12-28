@@ -7,8 +7,8 @@
 //!
 //! ```text
 //! [magic marker  32B]  "__SMOL_PRESSED_DATA_MAGIC_MARKER"
-//! [compressed    u64 LE]  zstd payload length
-//! [uncompressed  u64 LE]  raw addon length
+//! [compressed    u64 LE]  zstd payload length (1 byte to 512 MiB)
+//! [uncompressed  u64 LE]  raw addon length (1 byte to 512 MiB)
 //! [cache key     16B]  hex, ignored here
 //! [platform      3B ]  platform/arch/libc, ignored here
 //! [integrity     64B]  SHA-512 of the zstd payload
@@ -74,8 +74,10 @@ pub fn decode_pressed_data(section: &[u8]) -> Option<Vec<u8>> {
     at += INTEGRITY_HASH_LEN;
     let has_config = *section.get(at)?;
     at += SMOL_CONFIG_FLAG_LEN;
-    if has_config != 0 {
-        at = at.checked_add(SMOL_CONFIG_BINARY_LEN)?;
+    match has_config {
+        0 => {}
+        1 => at = at.checked_add(SMOL_CONFIG_BINARY_LEN)?,
+        _ => return None,
     }
 
     if compressed_size == 0
@@ -102,47 +104,47 @@ pub fn decode_pressed_data(section: &[u8]) -> Option<Vec<u8>> {
     Some(raw)
 }
 
+fn bytes_at<const N: usize>(buf: &[u8], at: usize) -> Option<[u8; N]> {
+    buf.get(at..)?.first_chunk().copied()
+}
+
 fn read_u64_le(buf: &[u8], at: usize) -> Option<u64> {
-    let bytes = buf.get(at..at + 8)?;
-    let mut arr = [0u8; 8];
-    arr.copy_from_slice(bytes);
-    Some(u64::from_le_bytes(arr))
+    Some(u64::from_le_bytes(bytes_at(buf, at)?))
 }
 
 fn read_u32_le(buf: &[u8], at: usize) -> Option<u32> {
-    let bytes = buf.get(at..at + 4)?;
-    let mut arr = [0u8; 4];
-    arr.copy_from_slice(bytes);
-    Some(u32::from_le_bytes(arr))
+    Some(u32::from_le_bytes(bytes_at(buf, at)?))
 }
 
 fn read_u16_le(buf: &[u8], at: usize) -> Option<u16> {
-    let bytes = buf.get(at..at + 2)?;
-    Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+    Some(u16::from_le_bytes(bytes_at(buf, at)?))
 }
 
 /// Locate the PRESSED_DATA section's raw bytes by walking the binary's section /
 /// load-command table — never an EOF footer. Dispatches on the leading magic.
 fn find_pressed_data_section(content: &[u8]) -> Option<&[u8]> {
     match content.get(..4)? {
-        // Mach-O 64-bit, both endiannesses.
-        [0xcf, 0xfa, 0xed, 0xfe] | [0xfe, 0xed, 0xfa, 0xcf] => find_macho(content),
+        [0xcf, 0xfa, 0xed, 0xfe] => find_macho(content, u32::from_le_bytes, u64::from_le_bytes),
+        [0xfe, 0xed, 0xfa, 0xcf] => find_macho(content, u32::from_be_bytes, u64::from_be_bytes),
         [0x7f, b'E', b'L', b'F'] => find_elf(content),
         [b'M', b'Z', ..] => find_pe(content),
         _ => None,
     }
 }
 
-/// Mach-O 64-bit (little-endian host): find segment `SMOL` → section `__PRESSED_DATA`
-/// → its (offset,size) and return the slice. Mirrors smol_segment_reader.c.
-fn find_macho(content: &[u8]) -> Option<&[u8]> {
+/// Read Mach-O 64-bit load commands and section fields in the file's byte order.
+fn find_macho(
+    content: &[u8],
+    read32: fn([u8; 4]) -> u32,
+    read64: fn([u8; 8]) -> u64,
+) -> Option<&[u8]> {
     const LC_SEGMENT_64: u32 = 0x19;
     // mach_header_64: magic(4) cputype(4) cpusubtype(4) filetype(4) ncmds(4) ...
-    let ncmds = read_u32_le(content, 16)?;
+    let ncmds = read32(bytes_at(content, 16)?);
     let mut cmd_off = 32usize; // sizeof(mach_header_64)
     for _ in 0..ncmds.min(10_000) {
-        let cmd = read_u32_le(content, cmd_off)?;
-        let cmdsize = read_u32_le(content, cmd_off + 4)? as usize;
+        let cmd = read32(bytes_at(content, cmd_off)?);
+        let cmdsize = read32(bytes_at(content, cmd_off + 4)?) as usize;
         if cmdsize == 0 {
             return None;
         }
@@ -151,14 +153,14 @@ fn find_macho(content: &[u8]) -> Option<&[u8]> {
             //   fileoff(8) filesize(8) maxprot(4) initprot(4) nsects(4) flags(4)
             let segname = content.get(cmd_off + 8..cmd_off + 24)?;
             if name_eq(segname, b"SMOL") {
-                let nsects = read_u32_le(content, cmd_off + 64)?;
+                let nsects = read32(bytes_at(content, cmd_off + 64)?);
                 let mut sect_off = cmd_off + 72; // start of section_64 array
                 for _ in 0..nsects.min(1000) {
                     // section_64: sectname(16) segname(16) addr(8) size(8) offset(4) ...
                     let sectname = content.get(sect_off..sect_off + 16)?;
                     if name_eq(sectname, b"__PRESSED_DATA") {
-                        let size = read_u64_le(content, sect_off + 40)? as usize;
-                        let offset = read_u32_le(content, sect_off + 48)? as usize;
+                        let size = read64(bytes_at(content, sect_off + 40)?) as usize;
+                        let offset = read32(bytes_at(content, sect_off + 48)?) as usize;
                         return content.get(offset..offset.checked_add(size)?);
                     }
                     sect_off += 80; // sizeof(section_64)
@@ -239,8 +241,7 @@ fn name_eq(field: &[u8], want: &[u8]) -> bool {
 /// The NUL-terminated string at `off` within a string table.
 fn cstr_at(strtab: &[u8], off: usize) -> Option<&[u8]> {
     let rest = strtab.get(off..)?;
-    let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
-    Some(&rest[..end])
+    Some(&rest[..rest.iter().position(|&b| b == 0)?])
 }
 
 #[cfg(test)]
@@ -340,20 +341,16 @@ mod tests {
     fn pressed_data_round_trips() {
         let raw = b"\x7fELF this is the original addon payload, repeated.".repeat(40);
         let section = synth_section(&raw, false);
-        assert_eq!(
-            decode_pressed_data(&section).as_deref(),
-            Some(raw.as_slice())
-        );
+        assert_eq!(decode_pressed_data(&section).as_ref(), Some(&raw));
     }
 
     #[test]
     fn pressed_data_round_trips_with_config() {
         let raw = vec![0xABu8; 5000];
-        let section = synth_section(&raw, true);
-        assert_eq!(
-            decode_pressed_data(&section).as_deref(),
-            Some(raw.as_slice())
-        );
+        let mut section = synth_section(&raw, true);
+        assert_eq!(decode_pressed_data(&section).as_ref(), Some(&raw));
+        section[HEADER_LEN - 1] = 2;
+        assert!(decode_pressed_data(&section).is_none());
     }
 
     #[test]
@@ -386,8 +383,7 @@ mod tests {
 
     #[test]
     fn finds_pressed_data_in_a_synthetic_macho() {
-        // Minimal Mach-O 64: header + one LC_SEGMENT_64("SMOL") with one section
-        // __PRESSED_DATA pointing at an appended pressed-data blob.
+        // One SMOL segment with one __PRESSED_DATA section.
         let raw = vec![0x42u8; 3000];
         let blob = synth_section(&raw, false);
 
@@ -397,24 +393,28 @@ mod tests {
         let blob_off = header_len + seg_cmd_len;
 
         let mut bin = vec![0u8; blob_off];
-        // mach_header_64
         bin[0..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]); // MH_MAGIC_64 LE bytes
         bin[16..20].copy_from_slice(&1u32.to_le_bytes()); // ncmds = 1
-                                                          // segment_command_64 at offset 32
         let seg = 32;
         bin[seg..seg + 4].copy_from_slice(&LC_SEGMENT_64.to_le_bytes());
         bin[seg + 4..seg + 8].copy_from_slice(&(seg_cmd_len as u32).to_le_bytes());
         bin[seg + 8..seg + 12].copy_from_slice(b"SMOL");
         bin[seg + 64..seg + 68].copy_from_slice(&1u32.to_le_bytes()); // nsects = 1
-                                                                      // section_64 at offset seg + 72
         let sect = seg + 72;
         bin[sect..sect + 14].copy_from_slice(b"__PRESSED_DATA");
         bin[sect + 40..sect + 48].copy_from_slice(&(blob.len() as u64).to_le_bytes()); // size
         bin[sect + 48..sect + 52].copy_from_slice(&(blob_off as u32).to_le_bytes()); // offset
         bin.extend_from_slice(&blob);
 
-        assert_eq!(find_macho(&bin).map(<[u8]>::to_vec), Some(blob.clone()));
-        assert_eq!(unwrap_if_hybrid(&bin).as_deref(), Some(raw.as_slice()));
+        assert_eq!(find_pressed_data_section(&bin), Some(blob.as_slice()));
+        assert_eq!(unwrap_if_hybrid(&bin).as_ref(), Some(&raw));
+
+        // Reverse the Mach-O fields only. The pressed-data header stays little-endian.
+        for at in [0, 16, seg, seg + 4, seg + 64, sect + 48] {
+            bin[at..at + 4].reverse();
+        }
+        bin[sect + 40..sect + 48].reverse();
+        assert_eq!(unwrap_if_hybrid(&bin).as_ref(), Some(&raw));
     }
 
     #[test]
@@ -445,14 +445,11 @@ mod tests {
 
     #[test]
     fn finds_pressed_data_in_a_synthetic_elf() {
-        // Minimal ELF64: e_ident + just enough header to point at a 2-entry section
-        // header table (a `.shstrtab` string table + a `.PRESSED_DATA` section) and an
-        // appended pressed-data blob.
+        // ELF64 with two sections, .shstrtab and .PRESSED_DATA.
         let raw = vec![0x66u8; 2200];
         let blob = synth_section(&raw, false);
 
         let shentsize = 64usize;
-        // String table content: "\0.shstrtab\0.PRESSED_DATA\0".
         let mut strtab = vec![0u8];
         let shstrtab_name = strtab.len() as u32;
         strtab.extend_from_slice(b".shstrtab\0");
@@ -487,8 +484,11 @@ mod tests {
         bin[sh1 + 32..sh1 + 40].copy_from_slice(&(blob.len() as u64).to_le_bytes());
         bin.extend_from_slice(&blob);
 
-        assert_eq!(find_elf(&bin).map(<[u8]>::to_vec), Some(blob.clone()));
+        assert_eq!(find_elf(&bin), Some(blob.as_slice()));
         assert_eq!(unwrap_if_hybrid(&bin).as_deref(), Some(raw.as_slice()));
+        // The final name must terminate within the string table.
+        bin[sh0 + 32..sh0 + 40].copy_from_slice(&((strtab.len() - 1) as u64).to_le_bytes());
+        assert!(find_elf(&bin).is_none());
     }
 
     #[test]
