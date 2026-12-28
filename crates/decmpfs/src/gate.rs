@@ -176,21 +176,16 @@ impl Gate {
         self.size
     }
 
+    /// Check the normalized path before looking up source metadata.
+    pub(crate) fn matches_name(&self, name: &str) -> bool {
+        self.glob().is_none_or(|glob| glob_match(glob, name))
+    }
+
     /// True when `name` matches the glob (if set) AND `len` satisfies the size
     /// predicate (if set). The name is matched against the full path the caller
     /// passes — pass a `/`-normalized path so `**` segments line up.
     pub fn matches(&self, name: &str, len: u64) -> bool {
-        if let Some(glob) = &self.glob {
-            if !glob_match(glob, name) {
-                return false;
-            }
-        }
-        if let Some(size) = &self.size {
-            if !size.matches(len) {
-                return false;
-            }
-        }
-        true
+        self.matches_name(name) && self.size().is_none_or(|size| size.matches(len))
     }
 }
 

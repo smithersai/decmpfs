@@ -57,14 +57,27 @@ pub fn pack_executable_with_stub(
     dest: &Path,
     gate: &Gate,
 ) -> Result<PackOutcome, Error> {
+    let dest_name = dest.to_string_lossy().replace('\\', "/");
+    if !gate.matches_name(&dest_name) {
+        return Ok(PackOutcome::SkippedGate);
+    }
+    if let Some(size) = gate.size() {
+        let metadata = std::fs::metadata(src).map_err(|source| Error::Io {
+            context: "read the source executable metadata",
+            source,
+        })?;
+        if !size.matches(metadata.len()) {
+            return Ok(PackOutcome::SkippedGate);
+        }
+    }
+
     let src_bytes = std::fs::read(src).map_err(|source| Error::Io {
         context: "read the source executable to pack",
         source,
     })?;
     let src_len = src_bytes.len() as u64;
-
-    let dest_name = dest.to_string_lossy().replace('\\', "/");
-    if !gate.matches(&dest_name, src_len) {
+    // The source may have changed since the metadata check.
+    if gate.size().is_some_and(|size| !size.matches(src_len)) {
         return Ok(PackOutcome::SkippedGate);
     }
 
@@ -327,13 +340,26 @@ mod tests {
     }
 
     #[test]
+    fn a_size_miss_skips_before_reading_the_stub() {
+        let dir = scratch_dir("size-miss");
+        let src = dir.join("src.bin");
+        let dest = dir.join("dest.bin");
+        std::fs::write(&src, b"small").unwrap();
+        let gate = Gate::new(None, Some(">1KiB")).unwrap();
+        let outcome = pack_executable_with_stub(&dir.join("missing"), &src, &dest, &gate).unwrap();
+        assert_eq!(outcome, PackOutcome::SkippedGate);
+        assert!(!dest.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_gate_miss_skips_and_writes_nothing() {
         let dir = scratch_dir("gate-miss");
         let stub_path = dir.join("stub.bin"); // never read: the gate rejects first.
         let src_path = dir.join("src.bin");
         let dest_path = dir.join("reject.bin");
 
-        std::fs::write(&src_path, b"some source bytes").expect("write src");
+        // Neither the source nor the stub exists. A name miss must skip both.
         let gate = Gate::new(Some("*.selected"), None).expect("gate parses");
 
         let outcome = pack_executable_with_stub(&stub_path, &src_path, &dest_path, &gate)
