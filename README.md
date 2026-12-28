@@ -18,15 +18,17 @@ uncompressed and no portable API exists to fix that. decmpfs is that API:
 
 - **One pass.** `compress_bytes` writes bytes straight to an OS-compressed file —
   never write-then-recompress.
-- **Outcome, never a surprise error.** Every call returns an `Outcome` —
-  `Compressed`, `NoGain` (incompressible / sub-cluster), `AlreadyCompressed`,
-  `Unsupported` (ext4, xfs, ZFS, ReFS, FAT, tmpfs, network mounts), or `Skipped`
-  (permission, lock, gate). `Err` is reserved for genuine I/O failures.
-- **Compression-preserving copy.** A plain byte copy silently re-inflates a
-  compressed file; `copy_file` clones (macOS `clonefile`, Linux `FICLONE`) or
-  recompresses so the savings survive the copy. Node's own `fs.copyFile` cannot
-  do this on macOS — libuv has no `clonefile` path (`COPYFILE_FICLONE` falls back
-  to a byte copy, `COPYFILE_FICLONE_FORCE` throws `ENOSYS`).
+- **Compression outcomes.** On success, `compress_bytes` and `compress_file`
+  return an `Outcome`. Its variants are `Compressed`, `NoGain` (incompressible
+  or sub-cluster), `AlreadyCompressed`, `Unsupported` (ext4, xfs, ZFS, ReFS,
+  FAT, tmpfs, network mounts), and `Skipped` (permission, lock, gate).
+  `Err` is reserved for genuine I/O failures.
+- **Best-effort compression preservation.** `copy_file` tries to clone the file
+  (macOS `clonefile`, Linux `FICLONE`). If it can't clone a compressed source,
+  it tries to recompress the copy. Check the returned `CopyOutcome` to see
+  whether the copy is compressed. On macOS, Node's `fs.copyFile` uses libuv,
+  which lacks a `clonefile` path. `COPYFILE_FICLONE` falls back to a byte
+  copy and `COPYFILE_FICLONE_FORCE` throws `ENOSYS`.
 - **Speed-first codecs** — a file is written once, read on load: LZVN on macOS,
   zstd→lzo→zlib on btrfs, LZNT1 on NTFS (survives a reinstall's open-for-write,
   unlike WOF).
@@ -50,7 +52,7 @@ back to the raw addon before compressing.
 Rust:
 
 ```rust
-use decmpfs::{compress_bytes, compress_file, copy_file, try_clone_file, Gate};
+use decmpfs::{compress_bytes, compress_file, copy_file, try_clone_file, CopyOutcome, Gate};
 
 // Write `content` straight to an OS-compressed file (single pass).
 let outcome = compress_bytes(path, &content, &Gate::any())?;
@@ -58,15 +60,27 @@ let outcome = compress_bytes(path, &content, &Gate::any())?;
 // Or compress a file that already exists, in place.
 let outcome = compress_file(path)?;
 
-// Copy without losing the compression: clone when the FS can, recompress when
-// it can't, plain-copy only when the source wasn't compressed.
-let copied = copy_file(src, dest)?;
+match copy_file(src, dest)? {
+    CopyOutcome::Cloned { compressed } => println!("Cloned (compressed = {compressed})"),
+    CopyOutcome::CopiedCompressed { before, after } => {
+        println!("Recompressed from {before} to {after} bytes");
+    }
+    CopyOutcome::CopiedPlain { skipped: Some(reason) } => {
+        eprintln!("Copied plain because recompression was skipped ({reason:?})");
+    }
+    CopyOutcome::CopiedPlain { skipped: None } => println!("Copied plain"),
+}
 
-// Reflink-or-decline: true when the OS cloned, false to fall back yourself.
-let cloned = try_clone_file(src, dest)?;
+// To handle the fallback yourself, call try_clone_file instead of copy_file.
+let cloned = try_clone_file(src, other_dest)?;
 ```
 
-The `Gate` decides which files to compress by glob and/or size:
+A successful copy can leave an uncompressed file even when the source was
+compressed. `CopiedPlain` carries `Some(reason)` when recompression was skipped.
+`None` can mean the source was plain or the destination didn't support
+compression.
+
+Use a `Gate` to select files by glob, size, or both.
 
 ```rust
 let gate = Gate::new(Some("**/*.node"), Some(">= 1MB"))?;
@@ -77,7 +91,7 @@ Node — an N-API binding in [`napi/`](napi/), async + `Sync` variants of each:
 - `writeDecmpfsFile(path, data)` — `fs.writeFile`-shaped, atomic by default,
   lands the bytes already compressed.
 - `copyDecmpfsFile(src, dest, { force, errorOnExist })` — `fs.cp`-shaped
-  compression-preserving copy.
+  copy with best-effort compression preservation.
 - `copyFile(src, dest, mode)` — `fsPromises.copyFile` signature, including
   `COPYFILE_EXCL` / `COPYFILE_FICLONE` / `COPYFILE_FICLONE_FORCE`, backed by the
   clone-first copy libuv lacks on macOS.
