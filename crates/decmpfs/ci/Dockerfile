@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Local real-btrfs harness for the decmpfs crate. Optimized to the bone:
 #   * tiny build context (Dockerfile.dockerignore drops target/ etc.),
 #   * BuildKit cache mounts for the cargo registry + target (incremental rebuilds),
@@ -8,28 +9,28 @@
 #   docker build -f ci/Dockerfile -t decmpfs-btrfs .
 # Run (needs --privileged to loop-mount btrfs):
 #   docker run --rm --privileged decmpfs-btrfs
-# syntax=docker/dockerfile:1
 FROM rust:1-alpine AS builder
-# binutils(strip) + upx pack the binary; btrfs-progs + busybox-static are harvested
-# into the scratch rootfs below. No gcc/musl-dev: the crate's only dep is libc
-# (pure FFI, no C build), so the alpine/musl `cargo test` needs no C toolchain.
+# The default Linux library uses libc. Cargo also builds the test dependencies
+# (mockall, tempfile and proptest). Only the packed test and runtime tools ship.
 RUN apk add --no-cache binutils upx btrfs-progs busybox-static
 WORKDIR /crate
 
-COPY Cargo.toml ./
+COPY Cargo.toml build.rs ./
+COPY benches ./benches
 COPY src ./src
 COPY tests ./tests
-COPY ci/btrfs-loopback.sh ci/run.sh /src-ci/
 
 # Only the btrfs integration test belongs here (unit tests run on 3 OSes in CI).
 # Collect just this build's binary via cargo's JSON message stream.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/crate/target \
     mkdir /bins \
-    && cargo test --no-run --test btrfs --message-format=json \
-       | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 \
-       | while read -r bin; do cp "$bin" /bins/; done \
+    && cargo test --no-run --test btrfs --message-format=json-render-diagnostics > /tmp/artifacts.jsonl \
+    && bin=$(sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' /tmp/artifacts.jsonl) \
+    && cp "$bin" /bins/ \
     && strip /bins/* && upx --best /bins/*
+
+COPY ci/btrfs-loopback.sh ci/run.sh /src-ci/
 
 # Assemble a minimal rootfs for scratch: static busybox + symlinks for the applets
 # the scripts call (the rest are sh builtins), mkfs.btrfs with its shared libs, the

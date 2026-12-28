@@ -191,70 +191,50 @@ impl Gate {
 
 /// A small glob matcher covering the subset the gate needs: `*` (any run within a
 /// path segment, no `/`), `**` (any run across segments, including `/`), and `?`
-/// (one non-`/` char). Literal bytes match themselves. No char classes — the gate
-/// patterns are simple suffix/segment globs like `**/*.node`.
+/// (one Unicode scalar other than `/`). A `**/` prefix matches zero or more
+/// complete directories. All other characters match literally.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
     // The default glob permits any directory prefix (including none) and
     // any stem. Only its literal suffix constrains the match.
     if pattern == DEFAULT_GLOB {
         return text.ends_with(".node");
     }
-    glob_inner(pattern.as_bytes(), text.as_bytes())
+    glob_inner(pattern, text)
 }
 
-/// Recursive matcher — clean handling of nested stars (a `*` inside a `**` tail,
-/// like `**/*.node`) that a single backtrack slot can't express. The pattern set
-/// is small (suffix/segment globs), so the recursion depth is the number of stars,
-/// not the input length.
-fn glob_inner(pat: &[u8], text: &[u8]) -> bool {
-    // Pattern exhausted: match iff text is too.
-    let Some(&pc) = pat.first() else {
-        return text.is_empty();
-    };
-    match pc {
-        b'*' => {
-            let double = pat.get(1) == Some(&b'*');
-            if double {
-                // `**` matches any run including `/`. If immediately followed by `/`, that
-                // slash may also collapse to nothing (a/**/b ⊇ a/b).
-                let after = &pat[2..];
-                let collapsed = after.strip_prefix(b"/").unwrap_or(after);
-                // Zero-width match (with the optional `/` collapse), then every longer run.
-                if glob_inner(collapsed, text) || glob_inner(after, text) {
-                    return true;
-                }
-                for i in 0..text.len() {
-                    if glob_inner(after, &text[i + 1..]) || glob_inner(collapsed, &text[i + 1..]) {
-                        return true;
-                    }
-                }
-                false
-            } else {
-                // `*` matches a run within one path segment — never a `/`.
-                let rest = &pat[1..];
-                if glob_inner(rest, text) {
-                    return true;
-                }
-                for i in 0..text.len() {
-                    if text[i] == b'/' {
-                        break;
-                    }
-                    if glob_inner(rest, &text[i + 1..]) {
-                        return true;
-                    }
-                }
-                false
+/// Only stars recurse. Each recursive call consumes at least one pattern star.
+fn glob_inner(pattern: &str, text: &str) -> bool {
+    let mut pattern = pattern.chars();
+    let mut text = text.chars();
+    while let Some(token) = pattern.next() {
+        if token == '*' {
+            let tail = pattern.as_str();
+            let double = tail.strip_prefix('*');
+            if double == Some("") {
+                return true;
             }
+            let directories = double.and_then(|rest| rest.strip_prefix('/'));
+            let rest = directories.or(double).unwrap_or(tail);
+            if glob_inner(rest, text.as_str()) {
+                return true;
+            }
+            // After consuming text, **/ can resume only at a directory boundary.
+            while let Some(c) = text.next() {
+                if c == '/' && double.is_none() {
+                    return false;
+                }
+                if (c == '/' || directories.is_none()) && glob_inner(rest, text.as_str()) {
+                    return true;
+                }
+            }
+            return false;
         }
-        b'?' => match text.first() {
-            Some(&c) if c != b'/' => glob_inner(&pat[1..], &text[1..]),
-            _ => false,
-        },
-        c => match text.first() {
-            Some(&t) if t == c => glob_inner(&pat[1..], &text[1..]),
-            _ => false,
-        },
+        match text.next() {
+            Some(c) if token == c || (token == '?' && c != '/') => {}
+            _ => return false,
+        }
     }
+    text.as_str().is_empty()
 }
 
 #[cfg(test)]
@@ -310,10 +290,7 @@ mod tests {
         suffix in prop::sample::select(vec![".node", ".NODE", ".node.map", "/.node", ""]),
       ) {
         let name = format!("{path}{suffix}");
-        prop_assert_eq!(
-          glob_match(DEFAULT_GLOB, &name),
-          glob_inner(DEFAULT_GLOB.as_bytes(), name.as_bytes())
-        );
+        prop_assert_eq!(glob_match(DEFAULT_GLOB, &name), glob_inner(DEFAULT_GLOB, &name));
       }
 
       // Oracle: a metachar-free pattern is a plain literal — it matches iff the text
@@ -333,10 +310,7 @@ mod tests {
         prop_assert!(glob_match("**", &text));
       }
 
-      // The matcher terminates and never panics on arbitrary pattern AND text. The
-      // pattern alphabet is bounded (few metachars, short) so this Tier-1 property
-      // can't wander into the algorithmic-complexity search that Tier 2 (the
-      // `gate_glob` fuzz target) owns.
+      // Keep patterns short here. The gate_glob fuzz target covers longer searches.
       #[test]
       fn glob_match_never_panics(
         pattern in "[a-z/.?*]{0,12}",
@@ -421,10 +395,17 @@ mod tests {
     #[test]
     fn glob_handles_question_and_literal_and_double_star_edges() {
         assert!(glob_match("a?c", "abc"));
+        assert!(glob_match("?.node", "é.node"));
+        assert!(glob_match("*?.node", "字𐐀.node"));
+        assert!(!glob_match("??.node", "é.node"));
+        assert!(!glob_match("*??.node", "字.node"));
         assert!(!glob_match("a?c", "a/c"));
         assert!(glob_match("**", "any/deep/path"));
         assert!(glob_match("a/**/b", "a/x/y/b"));
         assert!(glob_match("a/**/b", "a/b"));
+        assert!(!glob_match("a/**/b", "a/xb"));
+        assert!(!glob_match("a/**/b", "a/x/yb"));
+        assert!(glob_match("a/**b", "a/x/yb"));
         assert!(glob_match("exact", "exact"));
         assert!(!glob_match("exact", "exacted"));
         // Trailing star eats the rest.
