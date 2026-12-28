@@ -62,3 +62,7 @@ tempfile = "=3.27.0"
 # `Strategy` objects (better shrinking than quickcheck), pinned exact to match the
 # crate's dependency policy.
 proptest = "=1.11.0"
+
+[[bench]]
+name = "gate"
+harness = false

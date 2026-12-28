@@ -199,6 +199,11 @@ impl Gate {
 /// (one non-`/` char). Literal bytes match themselves. No char classes — the gate
 /// patterns are simple suffix/segment globs like `**/*.node`.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
+    // The default glob permits any directory prefix (including none) and
+    // any stem. Only its literal suffix constrains the match.
+    if pattern == DEFAULT_GLOB {
+        return text.ends_with(".node");
+    }
     glob_inner(pattern.as_bytes(), text.as_bytes())
 }
 
@@ -302,6 +307,18 @@ mod tests {
       fn gate_matches_never_panics(text in ".*", len in any::<u64>()) {
         let _ = Gate::default().matches(&text, len);
         let _ = Gate::any().matches(&text, len);
+      }
+
+      #[test]
+      fn default_glob_agrees_with_recursive_matcher(
+        path in ".*",
+        suffix in prop::sample::select(vec![".node", ".NODE", ".node.map", "/.node", ""]),
+      ) {
+        let name = format!("{path}{suffix}");
+        prop_assert_eq!(
+          glob_match(DEFAULT_GLOB, &name),
+          glob_inner(DEFAULT_GLOB.as_bytes(), name.as_bytes())
+        );
       }
 
       // Oracle: a metachar-free pattern is a plain literal — it matches iff the text
