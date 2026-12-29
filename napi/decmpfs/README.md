@@ -25,13 +25,16 @@ npm install decmpfs
 ## Usage
 
 ```js
-const { writeDecmpfsFile, copyDecmpfsFile } = require('decmpfs')
+const { writeDecmpfsFileSync, copyDecmpfsFileSync } = require('decmpfs')
+
+const bytes = Buffer.from('decmpfs '.repeat(8192))
 
 // Write bytes straight to an OS-compressed file — one pass, no recompress.
-const result = writeDecmpfsFile('data.bin', bytes)
+const result = writeDecmpfsFileSync('data.bin', bytes)
+console.log(result.compressed)
 
-// Compression-preserving copy (clonefile / FICLONE, or recompress).
-copyDecmpfsFile('data.bin', 'copy.bin')
+// Copy the file once the synchronous write has finished.
+copyDecmpfsFileSync('data.bin', 'copy.bin')
 ```
 
 See the [repository](https://github.com/SocketDev/decmpfs) for the full API and the

@@ -99,6 +99,10 @@ export interface StreamDecmpfsOptions {
  */
 export class DecmpfsWriteStream extends Writable {
   /**
+   * Open a stream to `path`. `options.size` is required.
+   */
+  constructor(path: string, options: StreamDecmpfsOptions)
+  /**
    * Compression result, populated immediately before the `finish` event.
    */
   result: DecmpfsResult | undefined

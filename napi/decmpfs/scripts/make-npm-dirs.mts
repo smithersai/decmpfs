@@ -98,15 +98,13 @@ for (const target of TARGETS) {
 // platform manifests from it, but the loader's exact sibling pins live in
 // THIS manifest — leaving them behind fails the bump's version-lockstep gate
 // (`pins 0.1.2 != 0.1.3`). The generator is the lockstep owner, so it closes
-// the loop.
-const optionalDeps = mainManifest.optionalDependencies ?? {}
+// the loop. New targets receive a pin. Unrelated dependencies stay intact.
+mainManifest.optionalDependencies ??= {}
+const optionalDeps = mainManifest.optionalDependencies
 let pinsChanged = false
 for (const target of TARGETS) {
   const depName = `@decmpfs/${target.triple}`
-  if (
-    typeof optionalDeps[depName] === 'string' &&
-    optionalDeps[depName] !== mainManifest.version
-  ) {
+  if (optionalDeps[depName] !== mainManifest.version) {
     optionalDeps[depName] = mainManifest.version
     pinsChanged = true
   }

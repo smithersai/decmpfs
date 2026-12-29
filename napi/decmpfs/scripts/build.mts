@@ -36,6 +36,9 @@ const build = spawnSync('cargo', ['build', '-p', 'decmpfs-node', '--release'], {
   cwd: repoRoot,
   stdio: 'inherit',
 })
+if (build.error) {
+  throw build.error
+}
 if (build.status !== 0) {
   throw new Error(
     `decmpfs build: cargo build exited ${build.status ?? 'on a signal'}.`,

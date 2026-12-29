@@ -1,5 +1,5 @@
 // Type-only fixture: `pnpm run typecheck` (tsc 7 native) compiles this against
-// index.d.ts. It imports EVERY public export and uses it at the declared types,
+// index.d.cts. It imports EVERY public export and uses it at the declared types,
 // so a wrong or missing declaration fails the type-check; the `@ts-expect-error`
 // lines assert the declarations reject misuse. Not executed — no runtime side
 // effects — so the negative lines never run.
@@ -13,6 +13,7 @@ import {
   COPYFILE_FICLONE_FORCE,
   copyFileSync,
   createDecmpfsWriteStream,
+  DecmpfsWriteStream,
   packExecutable,
   packExecutableSync,
   writeDecmpfsFile,
@@ -48,6 +49,12 @@ export async function surface(): Promise<void> {
   const streamResult: DecmpfsResult | undefined = stream.result
   void streamResult
 
+  const direct: DecmpfsWriteStream = new DecmpfsWriteStream('/tmp/direct.bin', {
+    size: 1,
+    force: true,
+  })
+  direct.end(new Uint8Array([1]))
+
   const c: DecmpfsResult = copyDecmpfsFileSync('/a', '/b', { force: false })
   void (await copyDecmpfsFile('/a', '/b', { errorOnExist: true }))
   void c
@@ -71,6 +78,14 @@ export async function surface(): Promise<void> {
   // data must be bytes, not a string.
   // @ts-expect-error data is Uint8Array, not string
   writeDecmpfsFileSync('/tmp/a', 'not-bytes')
+
+  // The stream constructor requires a path and options with a size.
+  // @ts-expect-error path and options are required
+  void new DecmpfsWriteStream()
+  // @ts-expect-error options are required
+  void new DecmpfsWriteStream('/tmp/direct.bin')
+  // @ts-expect-error size is required
+  void new DecmpfsWriteStream('/tmp/direct.bin', {})
 
   // reason is a string; treating it as a number is an error.
   // @ts-expect-error reason is a string
