@@ -27,21 +27,12 @@ if (!mark.includes('<svg') || !mark.includes('<path')) {
   process.exit(1)
 }
 
-export type Mode = 'adaptive' | 'light' | 'dark'
-
-export function buildCombomark(mode: Mode): string {
-  void mode
-  return mark
-}
-
-const outputs: Array<[string, Mode]> = [
-  ['decmpfs-combomark.svg', 'adaptive'],
-  ['decmpfs-combomark-light.svg', 'light'],
-  ['decmpfs-combomark-dark.svg', 'dark'],
+const outputs = [
+  'decmpfs-combomark.svg',
+  'decmpfs-combomark-light.svg',
+  'decmpfs-combomark-dark.svg',
 ]
-for (const [name, mode] of outputs) {
-  writeFileSync(path.join(BRAND_DIR, name), buildCombomark(mode))
+for (let i = 0, { length } = outputs; i < length; i += 1) {
+  writeFileSync(path.join(BRAND_DIR, outputs[i]!), mark)
 }
-logger.info(
-  `wrote ${outputs.map(([n]) => n).join(', ')} (all-in-one badge, single-color)`,
-)
+logger.info(`wrote ${outputs.join(', ')} (all-in-one badge, single-color)`)
