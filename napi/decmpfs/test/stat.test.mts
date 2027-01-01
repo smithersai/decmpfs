@@ -20,49 +20,55 @@ const runner = testRunner(import.meta.vitest)
 const require = createRequire(import.meta.url)
 const { decmpfsStat, writeDecmpfsFile } = require('../index.cjs')
 
-runner.test('decmpfsStat reports { compressed, logical, physical } for a plain file', () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'decmpfs-stat-'))
-  try {
-    const filePath = path.join(dir, 'f')
-    writeFileSync(filePath, Buffer.alloc(4096))
-    const s = decmpfsStat(filePath)
-    assert.equal(typeof s.compressed, 'boolean')
-    assert.equal(s.logical, 4096)
-    assert.ok(s.physical > 0, 'allocated bytes reported')
-    assert.equal(
-      s.compressed,
-      false,
-      'a freshly-written plain file is not compressed',
-    )
-  } finally {
-    safeDeleteSync(dir)
-  }
-})
-
-runner.test('decmpfsStat reflects a compressed write where the FS supports it', async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'decmpfs-stat-c-'))
-  try {
-    const filePath = path.join(dir, 'addon.node')
-    const content = Buffer.alloc(128 * 1024, 0xab)
-    const result = await writeDecmpfsFile(filePath, content)
-    const s = decmpfsStat(filePath)
-    assert.equal(s.logical, content.length, 'logical == the written bytes')
-    assert.deepEqual(readFileSync(filePath), content, 'content round-trips')
-    if (result.compressed) {
+runner.test(
+  'decmpfsStat reports { compressed, logical, physical } for a plain file',
+  () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'decmpfs-stat-'))
+    try {
+      const filePath = path.join(dir, 'f')
+      writeFileSync(filePath, Buffer.alloc(4096))
+      const s = decmpfsStat(filePath)
+      assert.equal(typeof s.compressed, 'boolean')
+      assert.equal(s.logical, 4096)
+      assert.ok(s.physical > 0, 'allocated bytes reported')
       assert.equal(
         s.compressed,
-        true,
-        'a compressed write → stat reports compressed',
+        false,
+        'a freshly-written plain file is not compressed',
       )
-      assert.ok(
-        s.physical < s.logical,
-        'allocation shrank below the logical size',
-      )
+    } finally {
+      safeDeleteSync(dir)
     }
-  } finally {
-    safeDeleteSync(dir)
-  }
-})
+  },
+)
+
+runner.test(
+  'decmpfsStat reflects a compressed write where the FS supports it',
+  async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'decmpfs-stat-c-'))
+    try {
+      const filePath = path.join(dir, 'addon.node')
+      const content = Buffer.alloc(128 * 1024, 0xab)
+      const result = await writeDecmpfsFile(filePath, content)
+      const s = decmpfsStat(filePath)
+      assert.equal(s.logical, content.length, 'logical == the written bytes')
+      assert.deepEqual(readFileSync(filePath), content, 'content round-trips')
+      if (result.compressed) {
+        assert.equal(
+          s.compressed,
+          true,
+          'a compressed write → stat reports compressed',
+        )
+        assert.ok(
+          s.physical < s.logical,
+          'allocation shrank below the logical size',
+        )
+      }
+    } finally {
+      safeDeleteSync(dir)
+    }
+  },
+)
 
 runner.test('decmpfsStat throws a shaped error for a missing path', () => {
   assert.throws(() =>

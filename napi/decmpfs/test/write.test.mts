@@ -38,82 +38,108 @@ runner.test('exports the two write functions', () => {
   assert.equal(typeof decmpfs.writeDecmpfsFileSync, 'function')
 })
 
-runner.test('stream: writes multiple chunks and publishes atomically', async () => {
-  const p = path.join(dir, 'stream.node')
-  const stream = decmpfs.createDecmpfsWriteStream(p, {
-    glob: '**/*.node',
-    size: compressible.length,
-  })
-  stream.write(compressible.subarray(0, 123_456))
-  stream.end(compressible.subarray(123_456))
-  await finished(stream)
-  assert.equal(readFileSync(p).equals(compressible), true)
-  assert.equal(stream.result.before, compressible.length)
-})
+runner.test(
+  'stream: writes multiple chunks and publishes atomically',
+  async () => {
+    const p = path.join(dir, 'stream.node')
+    const stream = decmpfs.createDecmpfsWriteStream(p, {
+      glob: '**/*.node',
+      size: compressible.length,
+    })
+    stream.write(compressible.subarray(0, 123_456))
+    stream.end(compressible.subarray(123_456))
+    await finished(stream)
+    assert.equal(readFileSync(p).equals(compressible), true)
+    assert.equal(stream.result.before, compressible.length)
+  },
+)
 
-runner.test('stream: incompressible input falls back to an identical plain file', async () => {
-  const p = path.join(dir, 'stream-random.node')
-  const random = crypto.randomBytes(300_000)
-  const stream = decmpfs.createDecmpfsWriteStream(p, { size: random.length })
-  for (let offset = 0; offset < random.length; offset += 17_003) {
-    stream.write(random.subarray(offset, offset + 17_003))
-  }
-  stream.end()
-  await finished(stream)
-  assert.equal(readFileSync(p).equals(random), true)
-  assert.match(stream.result.reason, /NoGain|Unsupported/)
-})
+runner.test(
+  'stream: incompressible input falls back to an identical plain file',
+  async () => {
+    const p = path.join(dir, 'stream-random.node')
+    const random = crypto.randomBytes(300_000)
+    const stream = decmpfs.createDecmpfsWriteStream(p, { size: random.length })
+    for (let offset = 0; offset < random.length; offset += 17_003) {
+      stream.write(random.subarray(offset, offset + 17_003))
+    }
+    stream.end()
+    await finished(stream)
+    assert.equal(readFileSync(p).equals(random), true)
+    assert.match(stream.result.reason, /NoGain|Unsupported/)
+  },
+)
 
-runner.test('stream: an incomplete download leaves the existing destination untouched', async () => {
-  const p = path.join(dir, 'stream-incomplete.node')
-  writeFileSync(p, 'existing')
-  const stream = decmpfs.createDecmpfsWriteStream(p, { size: 10 })
-  stream.end(Buffer.from('short'))
-  await assert.rejects(finished(stream), /incomplete stream/)
-  assert.equal(readFileSync(p, 'utf8'), 'existing')
-})
+runner.test(
+  'stream: an incomplete download leaves the existing destination untouched',
+  async () => {
+    const p = path.join(dir, 'stream-incomplete.node')
+    writeFileSync(p, 'existing')
+    const stream = decmpfs.createDecmpfsWriteStream(p, { size: 10 })
+    stream.end(Buffer.from('short'))
+    await assert.rejects(finished(stream), /incomplete stream/)
+    assert.equal(readFileSync(p, 'utf8'), 'existing')
+  },
+)
 
-runner.test('stream: destroy after a partial write preserves the destination and allows retry', async () => {
-  const p = path.join(dir, 'stream-destroyed.node')
-  writeFileSync(p, 'existing')
-  const stream = decmpfs.createDecmpfsWriteStream(p, { size: compressible.length })
-  await new Promise((resolve, reject) => {
-    stream.write(compressible.subarray(0, 123_456), err => (err ? reject(err) : resolve(undefined)))
-  })
-  const closed = finished(stream)
-  stream.destroy()
-  await assert.rejects(closed, { code: 'ERR_STREAM_PREMATURE_CLOSE' })
-  assert.equal(readFileSync(p, 'utf8'), 'existing')
+runner.test(
+  'stream: destroy after a partial write preserves the destination and allows retry',
+  async () => {
+    const p = path.join(dir, 'stream-destroyed.node')
+    writeFileSync(p, 'existing')
+    const stream = decmpfs.createDecmpfsWriteStream(p, {
+      size: compressible.length,
+    })
+    await new Promise((resolve, reject) => {
+      stream.write(compressible.subarray(0, 123_456), err =>
+        err ? reject(err) : resolve(undefined),
+      )
+    })
+    const closed = finished(stream)
+    stream.destroy()
+    await assert.rejects(closed, { code: 'ERR_STREAM_PREMATURE_CLOSE' })
+    assert.equal(readFileSync(p, 'utf8'), 'existing')
 
-  const retry = decmpfs.createDecmpfsWriteStream(p, { size: compressible.length })
-  retry.end(compressible)
-  await finished(retry)
-  assert.deepEqual(readFileSync(p), compressible)
-})
+    const retry = decmpfs.createDecmpfsWriteStream(p, {
+      size: compressible.length,
+    })
+    retry.end(compressible)
+    await finished(retry)
+    assert.deepEqual(readFileSync(p), compressible)
+  },
+)
 
-runner.test('stream: an oversized write preserves the destination and allows retry', async () => {
-  const p = path.join(dir, 'stream-oversized.node')
-  writeFileSync(p, 'existing')
-  const stream = decmpfs.createDecmpfsWriteStream(p, { size: 4 })
-  stream.write(Buffer.from('12'))
-  stream.end(Buffer.from('345'))
-  await assert.rejects(finished(stream), /exceeds expected length/)
-  assert.equal(readFileSync(p, 'utf8'), 'existing')
+runner.test(
+  'stream: an oversized write preserves the destination and allows retry',
+  async () => {
+    const p = path.join(dir, 'stream-oversized.node')
+    writeFileSync(p, 'existing')
+    const stream = decmpfs.createDecmpfsWriteStream(p, { size: 4 })
+    stream.write(Buffer.from('12'))
+    stream.end(Buffer.from('345'))
+    await assert.rejects(finished(stream), /exceeds expected length/)
+    assert.equal(readFileSync(p, 'utf8'), 'existing')
 
-  const retry = decmpfs.createDecmpfsWriteStream(p, { size: 4 })
-  retry.end(Buffer.from('1234'))
-  await finished(retry)
-  assert.equal(readFileSync(p, 'utf8'), '1234')
-})
+    const retry = decmpfs.createDecmpfsWriteStream(p, { size: 4 })
+    retry.end(Buffer.from('1234'))
+    await finished(retry)
+    assert.equal(readFileSync(p, 'utf8'), '1234')
+  },
+)
 
-runner.test('sync: atomic default — writes + round-trips, returns an Outcome', () => {
-  const p = path.join(dir, 'sync-default.node')
-  const r = decmpfs.writeDecmpfsFileSync(p, compressible, { glob: '**/*.node' })
-  assert.equal(readFileSync(p).equals(compressible), true, 'round-trips')
-  assert.equal(r.before, compressible.length)
-  assert.equal(typeof r.compressed, 'boolean')
-  assert.match(r.reason, /Compressed|NoGain|Unsupported/)
-})
+runner.test(
+  'sync: atomic default — writes + round-trips, returns an Outcome',
+  () => {
+    const p = path.join(dir, 'sync-default.node')
+    const r = decmpfs.writeDecmpfsFileSync(p, compressible, {
+      glob: '**/*.node',
+    })
+    assert.equal(readFileSync(p).equals(compressible), true, 'round-trips')
+    assert.equal(r.before, compressible.length)
+    assert.equal(typeof r.compressed, 'boolean')
+    assert.match(r.reason, /Compressed|NoGain|Unsupported/)
+  },
+)
 
 runner.test('sync: atomic:false — direct write, round-trips', () => {
   const p = path.join(dir, 'sync-direct.node')
@@ -149,35 +175,48 @@ runner.test('gate glob exclude — plain write, Skipped:GateExcluded', () => {
   assert.equal(readFileSync(p).equals(compressible), true)
 })
 
-runner.test('gate size floor exclude — small file under min, plain write', () => {
-  const p = path.join(dir, 'small.node')
-  const small = Buffer.alloc(1024, 0x42)
-  const r = decmpfs.writeDecmpfsFileSync(p, small, {
-    glob: '**/*.node',
-    minSize: '>= 1MB',
-  })
-  assert.equal(r.compressed, false)
-  assert.equal(r.reason, 'Skipped:GateExcluded')
-  assert.equal(readFileSync(p).equals(small), true)
-})
+runner.test(
+  'gate size floor exclude — small file under min, plain write',
+  () => {
+    const p = path.join(dir, 'small.node')
+    const small = Buffer.alloc(1024, 0x42)
+    const r = decmpfs.writeDecmpfsFileSync(p, small, {
+      glob: '**/*.node',
+      minSize: '>= 1MB',
+    })
+    assert.equal(r.compressed, false)
+    assert.equal(r.reason, 'Skipped:GateExcluded')
+    assert.equal(readFileSync(p).equals(small), true)
+  },
+)
 
-runner.test('incompressible data — round-trips (NoGain or compressed-with-no-shrink)', () => {
-  const p = path.join(dir, 'random.node')
-  const random = crypto.randomBytes(200_000)
-  const r = decmpfs.writeDecmpfsFileSync(p, random, { glob: '**/*.node' })
-  assert.equal(readFileSync(p).equals(random), true)
-  assert.match(r.reason, /NoGain|Compressed|Unsupported/)
-})
+runner.test(
+  'incompressible data — round-trips (NoGain or compressed-with-no-shrink)',
+  () => {
+    const p = path.join(dir, 'random.node')
+    const random = crypto.randomBytes(200_000)
+    const r = decmpfs.writeDecmpfsFileSync(p, random, { glob: '**/*.node' })
+    assert.equal(readFileSync(p).equals(random), true)
+    assert.match(r.reason, /NoGain|Compressed|Unsupported/)
+  },
+)
 
-runner.test('force:false on an existing file — ExistsNoForce, leaves it', () => {
-  const p = path.join(dir, 'exists.node')
-  decmpfs.writeDecmpfsFileSync(p, compressible, { glob: '**/*.node' })
-  const r = decmpfs.writeDecmpfsFileSync(p, Buffer.from('new'), {
-    force: false,
-  })
-  assert.equal(r.reason, 'ExistsNoForce')
-  assert.equal(readFileSync(p).equals(compressible), true, 'original untouched')
-})
+runner.test(
+  'force:false on an existing file — ExistsNoForce, leaves it',
+  () => {
+    const p = path.join(dir, 'exists.node')
+    decmpfs.writeDecmpfsFileSync(p, compressible, { glob: '**/*.node' })
+    const r = decmpfs.writeDecmpfsFileSync(p, Buffer.from('new'), {
+      force: false,
+    })
+    assert.equal(r.reason, 'ExistsNoForce')
+    assert.equal(
+      readFileSync(p).equals(compressible),
+      true,
+      'original untouched',
+    )
+  },
+)
 
 runner.test('errorOnExist on an existing file — throws', () => {
   const p = path.join(dir, 'exists2.node')
@@ -202,39 +241,50 @@ runner.test('invalid gate size predicate — throws', () => {
   assert.equal(existsSync(p), false, 'nothing written on a bad gate')
 })
 
-runner.test('a write into a missing directory throws a Node-shaped ENOENT', () => {
-  const missing = path.join(dir, 'no-such-subdir', 'out.node')
-  assert.throws(
-    () => decmpfs.writeDecmpfsFileSync(missing, compressible),
-    (err: NodeJS.ErrnoException) => {
-      assert.equal(err.code, 'ENOENT')
-      assert.equal(err.errno, -2)
-      assert.equal(err.syscall, 'open')
-      return true
-    },
-  )
-})
-
-runner.test('async: a write into a missing directory rejects with a Node-shaped ENOENT', async () => {
-  const missing = path.join(dir, 'no-such-subdir', 'out-async.node')
-  await assert.rejects(
-    decmpfs.writeDecmpfsFile(missing, compressible),
-    (err: NodeJS.ErrnoException) => {
-      assert.equal(err.code, 'ENOENT')
-      assert.equal(err.syscall, 'open')
-      return true
-    },
-  )
-})
-
-runner.test('on APFS the compressible file is smaller on disk than its logical size', () => {
-  const p = path.join(dir, 'apfs.node')
-  const r = decmpfs.writeDecmpfsFileSync(p, compressible, { glob: '**/*.node' })
-  if (r.compressed && r.reason === 'Compressed') {
-    const st = statSync(p)
-    assert.ok(
-      st.blocks * 512 < st.size,
-      'on-disk allocation below logical size',
+runner.test(
+  'a write into a missing directory throws a Node-shaped ENOENT',
+  () => {
+    const missing = path.join(dir, 'no-such-subdir', 'out.node')
+    assert.throws(
+      () => decmpfs.writeDecmpfsFileSync(missing, compressible),
+      (err: NodeJS.ErrnoException) => {
+        assert.equal(err.code, 'ENOENT')
+        assert.equal(err.errno, -2)
+        assert.equal(err.syscall, 'open')
+        return true
+      },
     )
-  }
-})
+  },
+)
+
+runner.test(
+  'async: a write into a missing directory rejects with a Node-shaped ENOENT',
+  async () => {
+    const missing = path.join(dir, 'no-such-subdir', 'out-async.node')
+    await assert.rejects(
+      decmpfs.writeDecmpfsFile(missing, compressible),
+      (err: NodeJS.ErrnoException) => {
+        assert.equal(err.code, 'ENOENT')
+        assert.equal(err.syscall, 'open')
+        return true
+      },
+    )
+  },
+)
+
+runner.test(
+  'on APFS the compressible file is smaller on disk than its logical size',
+  () => {
+    const p = path.join(dir, 'apfs.node')
+    const r = decmpfs.writeDecmpfsFileSync(p, compressible, {
+      glob: '**/*.node',
+    })
+    if (r.compressed && r.reason === 'Compressed') {
+      const st = statSync(p)
+      assert.ok(
+        st.blocks * 512 < st.size,
+        'on-disk allocation below logical size',
+      )
+    }
+  },
+)

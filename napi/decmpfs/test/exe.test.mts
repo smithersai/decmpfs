@@ -75,19 +75,22 @@ runner.test('sync: packs a tiny executable, dest lands executable', () => {
   }
 })
 
-runner.test('async: packExecutable — packs and round-trips the same result shape', async () => {
-  const src = writeTinyExecutable('async-src.sh')
-  const dest = path.join(dir, 'async-dest.bin')
-  const beforeSize = statSync(src).size
+runner.test(
+  'async: packExecutable — packs and round-trips the same result shape',
+  async () => {
+    const src = writeTinyExecutable('async-src.sh')
+    const dest = path.join(dir, 'async-dest.bin')
+    const beforeSize = statSync(src).size
 
-  const r = await decmpfs.packExecutable(src, dest, { stub })
+    const r = await decmpfs.packExecutable(src, dest, { stub })
 
-  assert.equal(existsSync(dest), true, 'dest was written')
-  assert.equal(r.packed, true)
-  assert.equal(r.skippedGate, false)
-  assert.equal(r.before, beforeSize)
-  assert.ok(r.after > 0)
-})
+    assert.equal(existsSync(dest), true, 'dest was written')
+    assert.equal(r.packed, true)
+    assert.equal(r.skippedGate, false)
+    assert.equal(r.before, beforeSize)
+    assert.ok(r.after > 0)
+  },
+)
 
 runner.test('gateGlob miss — skippedGate true, nothing written', () => {
   const src = writeTinyExecutable('gate-src.sh')

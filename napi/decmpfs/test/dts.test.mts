@@ -13,35 +13,42 @@ const runner = testRunner(import.meta.vitest)
 
 const require = createRequire(import.meta.url)
 
-runner.test('every declared public export is present on the built addon', () => {
-  const addon: Record<string, unknown> = require('../index.cjs')
-  const functions = [
-    'copyDecmpfsFile',
-    'copyDecmpfsFileSync',
-    'copyFile',
-    'copyFileSync',
-    'createDecmpfsWriteStream',
-    'DecmpfsWriteStream',
-    'packExecutable',
-    'packExecutableSync',
-    'writeDecmpfsFile',
-    'writeDecmpfsFileSync',
-  ]
-  for (let i = 0, { length } = functions; i < length; i += 1) {
-    const name = functions[i]!
-    assert.equal(
-      typeof addon[name],
-      'function',
-      `addon must export function ${name}`,
-    )
-  }
-  const consts = ['COPYFILE_EXCL', 'COPYFILE_FICLONE', 'COPYFILE_FICLONE_FORCE']
-  for (let i = 0, { length } = consts; i < length; i += 1) {
-    const name = consts[i]!
-    assert.equal(
-      typeof addon[name],
-      'number',
-      `addon must export const ${name}`,
-    )
-  }
-})
+runner.test(
+  'every declared public export is present on the built addon',
+  () => {
+    const addon: Record<string, unknown> = require('../index.cjs')
+    const functions = [
+      'copyDecmpfsFile',
+      'copyDecmpfsFileSync',
+      'copyFile',
+      'copyFileSync',
+      'createDecmpfsWriteStream',
+      'DecmpfsWriteStream',
+      'packExecutable',
+      'packExecutableSync',
+      'writeDecmpfsFile',
+      'writeDecmpfsFileSync',
+    ]
+    for (let i = 0, { length } = functions; i < length; i += 1) {
+      const name = functions[i]!
+      assert.equal(
+        typeof addon[name],
+        'function',
+        `addon must export function ${name}`,
+      )
+    }
+    const consts = [
+      'COPYFILE_EXCL',
+      'COPYFILE_FICLONE',
+      'COPYFILE_FICLONE_FORCE',
+    ]
+    for (let i = 0, { length } = consts; i < length; i += 1) {
+      const name = consts[i]!
+      assert.equal(
+        typeof addon[name],
+        'number',
+        `addon must export const ${name}`,
+      )
+    }
+  },
+)

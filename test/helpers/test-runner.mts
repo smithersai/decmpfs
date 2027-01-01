@@ -5,7 +5,11 @@ import type * as Vitest from 'vitest'
 
 export function testRunner(vitest: typeof Vitest | undefined) {
   if (vitest) {
-    return { after: vitest.afterAll, before: vitest.beforeAll, test: vitest.test }
+    return {
+      after: vitest.afterAll,
+      before: vitest.beforeAll,
+      test: vitest.test,
+    }
   }
   return nodeTest
 }

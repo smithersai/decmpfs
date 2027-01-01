@@ -124,39 +124,48 @@ runner.test('copyFile: COPYFILE_EXCL rejects an existing destination', () => {
   )
 })
 
-runner.test('copyFile: default mode copies with compression preserved', async () => {
-  const { src, compressed } = compressedSource('copyfile-default-src.node')
-  const dest = path.join(dir, 'copyfile-default-dest.node')
-  const r = await decmpfs.copyFile(src, dest)
-  assert.equal(readFileSync(dest).equals(compressible), true)
-  if (compressed) {
-    assert.equal(r.compressed, true)
-  }
-})
+runner.test(
+  'copyFile: default mode copies with compression preserved',
+  async () => {
+    const { src, compressed } = compressedSource('copyfile-default-src.node')
+    const dest = path.join(dir, 'copyfile-default-dest.node')
+    const r = await decmpfs.copyFile(src, dest)
+    assert.equal(readFileSync(dest).equals(compressible), true)
+    if (compressed) {
+      assert.equal(r.compressed, true)
+    }
+  },
+)
 
-runner.test('copyFile: FICLONE mode behaves like default (clone-first, never a compression-dropping copy)', async () => {
-  const { src, compressed } = compressedSource('copyfile-ficlone-src.node')
-  const dest = path.join(dir, 'copyfile-ficlone-dest.node')
-  const r = await decmpfs.copyFile(src, dest, decmpfs.COPYFILE_FICLONE)
-  assert.equal(readFileSync(dest).equals(compressible), true)
-  if (compressed) {
-    assert.equal(r.compressed, true, 'compression state carried over')
-  }
-})
+runner.test(
+  'copyFile: FICLONE mode behaves like default (clone-first, never a compression-dropping copy)',
+  async () => {
+    const { src, compressed } = compressedSource('copyfile-ficlone-src.node')
+    const dest = path.join(dir, 'copyfile-ficlone-dest.node')
+    const r = await decmpfs.copyFile(src, dest, decmpfs.COPYFILE_FICLONE)
+    assert.equal(readFileSync(dest).equals(compressible), true)
+    if (compressed) {
+      assert.equal(r.compressed, true, 'compression state carried over')
+    }
+  },
+)
 
-runner.test('copyFile: FICLONE_FORCE clones on a cloning FS and round-trips', () => {
-  const { src, compressed } = compressedSource('copyfile-force-src.node')
-  const dest = path.join(dir, 'copyfile-force-dest.node')
-  if (process.platform === 'win32' || !compressed) {
-    // NTFS supports compression but has no clone primitive; a
-    // non-cloning/non-compressing FS likewise cannot satisfy FORCE.
-    assert.throws(
-      () => decmpfs.copyFileSync(src, dest, decmpfs.COPYFILE_FICLONE_FORCE),
-      /ENOTSUP/,
-    )
-    return
-  }
-  const r = decmpfs.copyFileSync(src, dest, decmpfs.COPYFILE_FICLONE_FORCE)
-  assert.equal(r.reason, 'Cloned')
-  assert.equal(readFileSync(dest).equals(compressible), true)
-})
+runner.test(
+  'copyFile: FICLONE_FORCE clones on a cloning FS and round-trips',
+  () => {
+    const { src, compressed } = compressedSource('copyfile-force-src.node')
+    const dest = path.join(dir, 'copyfile-force-dest.node')
+    if (process.platform === 'win32' || !compressed) {
+      // NTFS supports compression but has no clone primitive; a
+      // non-cloning/non-compressing FS likewise cannot satisfy FORCE.
+      assert.throws(
+        () => decmpfs.copyFileSync(src, dest, decmpfs.COPYFILE_FICLONE_FORCE),
+        /ENOTSUP/,
+      )
+      return
+    }
+    const r = decmpfs.copyFileSync(src, dest, decmpfs.COPYFILE_FICLONE_FORCE)
+    assert.equal(r.reason, 'Cloned')
+    assert.equal(readFileSync(dest).equals(compressible), true)
+  },
+)
