@@ -21,10 +21,10 @@ import {
 } from '../index.cjs'
 import type { DecmpfsResult, PackExeResult } from '../index.cjs'
 
+declare function expectType<T>(value: T): void
+
 export async function surface(): Promise<void> {
-  const consts: number =
-    COPYFILE_EXCL + COPYFILE_FICLONE + COPYFILE_FICLONE_FORCE
-  void consts
+  expectType<number>(COPYFILE_EXCL + COPYFILE_FICLONE + COPYFILE_FICLONE_FORCE)
 
   const w: DecmpfsResult = writeDecmpfsFileSync('/tmp/a', new Uint8Array([1]), {
     force: true,
@@ -33,12 +33,12 @@ export async function surface(): Promise<void> {
     glob: '**/*.node',
     minSize: '>= 1MB',
   })
-  void (w.compressed && w.before + w.after > 0 && w.reason.length)
-  const wa: DecmpfsResult = await writeDecmpfsFile(
-    '/tmp/a',
-    new Uint8Array([1]),
+  expectType<boolean>(w.compressed)
+  expectType<number>(w.before + w.after)
+  expectType<string>(w.reason)
+  expectType<DecmpfsResult>(
+    await writeDecmpfsFile('/tmp/a', new Uint8Array([1])),
   )
-  void wa
 
   const stream = createDecmpfsWriteStream('/tmp/model.bin', {
     size: 1024,
@@ -46,8 +46,7 @@ export async function surface(): Promise<void> {
   })
   stream.write(new Uint8Array([1]))
   stream.end()
-  const streamResult: DecmpfsResult | undefined = stream.result
-  void streamResult
+  expectType<DecmpfsResult | undefined>(stream.result)
 
   const direct: DecmpfsWriteStream = new DecmpfsWriteStream('/tmp/direct.bin', {
     size: 1,
@@ -56,20 +55,24 @@ export async function surface(): Promise<void> {
   direct.end(new Uint8Array([1]))
 
   const c: DecmpfsResult = copyDecmpfsFileSync('/a', '/b', { force: false })
-  void (await copyDecmpfsFile('/a', '/b', { errorOnExist: true }))
-  void c
+  expectType<DecmpfsResult>(
+    await copyDecmpfsFile('/a', '/b', { errorOnExist: true }),
+  )
 
-  const cf: DecmpfsResult = copyFileSync('/a', '/b', COPYFILE_EXCL)
-  void (await copyFile('/a', '/b'))
-  void cf
+  expectType<DecmpfsResult>(copyFileSync('/a', '/b', COPYFILE_EXCL))
+  expectType<DecmpfsResult>(await copyFile('/a', '/b'))
 
   const p: PackExeResult = packExecutableSync('/src', '/dest', {
     stub: '/stub',
     gateGlob: '**/*',
     gateSize: '>= 1MB',
   })
-  void (p.packed && !p.skippedGate && p.before + p.after >= 0)
-  void (await packExecutable('/src', '/dest', { stub: '/stub' }))
+  expectType<boolean>(p.packed)
+  expectType<boolean>(p.skippedGate)
+  expectType<number>(p.before + p.after)
+  expectType<PackExeResult>(
+    await packExecutable('/src', '/dest', { stub: '/stub' }),
+  )
 
   // packExecutable requires `stub` — omitting it is a type error.
   // @ts-expect-error stub is required
@@ -81,16 +84,13 @@ export async function surface(): Promise<void> {
 
   // The stream constructor requires a path and options with a size.
   // @ts-expect-error path and options are required
-  void new DecmpfsWriteStream()
+  expectType<DecmpfsWriteStream>(new DecmpfsWriteStream())
   // @ts-expect-error options are required
-  void new DecmpfsWriteStream('/tmp/direct.bin')
+  expectType<DecmpfsWriteStream>(new DecmpfsWriteStream('/tmp/direct.bin'))
   // @ts-expect-error size is required
-  void new DecmpfsWriteStream('/tmp/direct.bin', {})
+  expectType<DecmpfsWriteStream>(new DecmpfsWriteStream('/tmp/direct.bin', {}))
 
   // reason is a string; treating it as a number is an error.
   // @ts-expect-error reason is a string
-  const bad: number = c.reason
-  void bad
+  expectType<number>(c.reason)
 }
-
-void surface
