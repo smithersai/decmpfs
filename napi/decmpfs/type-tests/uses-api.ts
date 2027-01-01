@@ -21,7 +21,7 @@ import {
 } from '../index.cjs'
 import type { DecmpfsResult, PackExeResult } from '../index.cjs'
 
-declare function expectType<T>(value: T): void
+declare function expectType<T>(value: T): T
 
 export async function surface(): Promise<void> {
   expectType<number>(COPYFILE_EXCL + COPYFILE_FICLONE + COPYFILE_FICLONE_FORCE)
