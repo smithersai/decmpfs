@@ -19,6 +19,7 @@ void test('every declared public export is present on the built addon', () => {
     'copyFile',
     'copyFileSync',
     'createDecmpfsWriteStream',
+    'DecmpfsWriteStream',
     'packExecutable',
     'packExecutableSync',
     'writeDecmpfsFile',

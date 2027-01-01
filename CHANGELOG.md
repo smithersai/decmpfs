@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The TypeScript declaration for `new DecmpfsWriteStream(path, { size })` now
+  matches the addon. Supply the destination and exact byte count when upgrading.
+- Package generation restores missing native dependencies and updates stale
+  versions. The version check reports a missing pin before publishing.
+
 ## [0.1.3](https://github.com/SocketDev/decmpfs/releases/tag/v0.1.3) - 2026-07-28
 
 ### Fixed

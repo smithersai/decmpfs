@@ -13,6 +13,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
+import { TARGETS } from '../../napi/decmpfs/scripts/targets.mts'
+
 const repoRoot = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
@@ -75,15 +77,17 @@ if (pkg.version !== crateVersion) {
 }
 
 const optDeps: Record<string, string> = pkg.optionalDependencies ?? {}
-const platformPins = Object.entries(optDeps).filter(([name]) =>
-  name.startsWith('@decmpfs/'),
-)
-for (const [name, range] of platformPins) {
+const platformPins = new Set([
+  ...TARGETS.map(target => `@decmpfs/${target.triple}`),
+  ...Object.keys(optDeps).filter(name => name.startsWith('@decmpfs/')),
+])
+for (const name of platformPins) {
+  const range = optDeps[name]
   if (range !== crateVersion) {
     fail(
       'platform package pin disagrees with the release version',
       `${pkgPath} optionalDependencies["${name}"]`,
-      range,
+      range ?? 'missing',
       crateVersion,
       `set "${name}" to "${crateVersion}"`,
     )
@@ -92,5 +96,5 @@ for (const [name, range] of platformPins) {
 
 out(
   `✓ decmpfs versions in sync at ${crateVersion} ` +
-    `(crate + npm + ${platformPins.length} platform packages)`,
+    `(crate + npm + ${platformPins.size} platform packages)`,
 )
