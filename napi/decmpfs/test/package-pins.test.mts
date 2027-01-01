@@ -10,14 +10,16 @@ import {
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { test } from 'node:test'
 import { promisify } from 'node:util'
+import { testRunner } from '../../../test/helpers/test-runner.mts'
 
 import { TARGETS } from '../scripts/targets.mts'
 
+const runner = testRunner(import.meta.vitest)
+
 const run = promisify(execFile)
 
-void test('publishing restores every target pin without changing unrelated dependencies', async () => {
+runner.test('publishing restores every target pin without changing unrelated dependencies', async () => {
   const tmp = await mkdtempDisposable(path.join(os.tmpdir(), 'decmpfs-pins-'))
   try {
     const root = new URL('../../../', import.meta.url)

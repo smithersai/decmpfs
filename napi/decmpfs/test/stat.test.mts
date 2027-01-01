@@ -8,17 +8,19 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { testRunner } from '../../../test/helpers/test-runner.mts'
 
 import { safeDeleteSync } from '@socketsecurity/lib-stable/fs/safe'
 
 // The addon's `module.exports = load()` is built dynamically, so it can't be
 // statically named-imported under ESM — require it, the same way the sibling
 // tests do.
+const runner = testRunner(import.meta.vitest)
+
 const require = createRequire(import.meta.url)
 const { decmpfsStat, writeDecmpfsFile } = require('../index.cjs')
 
-void test('decmpfsStat reports { compressed, logical, physical } for a plain file', () => {
+runner.test('decmpfsStat reports { compressed, logical, physical } for a plain file', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'decmpfs-stat-'))
   try {
     const filePath = path.join(dir, 'f')
@@ -37,7 +39,7 @@ void test('decmpfsStat reports { compressed, logical, physical } for a plain fil
   }
 })
 
-void test('decmpfsStat reflects a compressed write where the FS supports it', async () => {
+runner.test('decmpfsStat reflects a compressed write where the FS supports it', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'decmpfs-stat-c-'))
   try {
     const filePath = path.join(dir, 'addon.node')
@@ -62,7 +64,7 @@ void test('decmpfsStat reflects a compressed write where the FS supports it', as
   }
 })
 
-void test('decmpfsStat throws a shaped error for a missing path', () => {
+runner.test('decmpfsStat throws a shaped error for a missing path', () => {
   assert.throws(() =>
     decmpfsStat(path.join(os.tmpdir(), 'decmpfs-no-such-stat-xyz')),
   )

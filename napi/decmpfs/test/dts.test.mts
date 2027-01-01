@@ -7,11 +7,13 @@
 
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { test } from 'node:test'
+import { testRunner } from '../../../test/helpers/test-runner.mts'
+
+const runner = testRunner(import.meta.vitest)
 
 const require = createRequire(import.meta.url)
 
-void test('every declared public export is present on the built addon', () => {
+runner.test('every declared public export is present on the built addon', () => {
   const addon: Record<string, unknown> = require('../index.cjs')
   const functions = [
     'copyDecmpfsFile',
